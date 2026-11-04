@@ -96,6 +96,9 @@ declare -r cmake_directory="${workdir}/submodules/cmake"
 
 declare -r curl_directory="${workdir}/submodules/curl"
 
+declare -r coreutils_tarball="${build_directory}/coreutils.tar.xz"
+declare -r coreutils_directory="${build_directory}/coreutils-9.12"
+
 declare -r nz_directory="${workdir}/submodules/nz"
 declare -r nz_prefix="${build_directory}/nz"
 
@@ -534,6 +537,23 @@ if ! [ -f "${ninja_tarball}" ]; then
 		--file="${ninja_tarball}"
 fi
 
+if ! [ -f "${coreutils_tarball}" ]; then
+	curl \
+		--url 'https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz' \
+		--retry '30' \
+		--retry-delay '0' \
+		--retry-all-errors \
+		--retry-max-time '0' \
+		--location \
+		--silent \
+		--output "${coreutils_tarball}"
+	
+	tar \
+		--directory="$(dirname "${coreutils_directory}")" \
+		--extract \
+		--file="${coreutils_tarball}"
+fi
+
 if ! [ -f "${gcc_tarball}" ]; then
 	if [ "${gcc_major}" != '16' ]; then
 		gcc_url='https://github.com/gcc-mirror/gcc/archive/releases/gcc-15.tar.gz'
@@ -757,6 +777,19 @@ cd "${yasm_directory}/build"
 make all --jobs
 make install
 
+[ -d "${coreutils_directory}/build" ] || mkdir "${coreutils_directory}/build"
+
+cd "${coreutils_directory}/build"
+
+CC= CXX= AR= RANLIB= ../configure \
+	--prefix="${build_directory}" \
+	CFLAGS="${ccflags}" \
+	CXXFLAGS="${ccflags}" \
+	LDFLAGS="${linkflags}"
+
+make all --jobs='1'
+make install
+
 [ -d "${zstd_directory}/.build" ] || mkdir "${zstd_directory}/.build"
 
 cd "${zstd_directory}/.build"
@@ -847,8 +880,9 @@ mkdir --parent "${toolchain_directory}/bin"
 mv "${PWD}/gold/ld-new${exe}" "${toolchain_directory}/bin/ld.gold${exe}"
 mv "${PWD}/gold/dwp${exe}" "${toolchain_directory}/bin/dwp${exe}"
 
-# We prefer symbolic links over hard links.
-cp "${workdir}/tools/ln.sh" "${build_directory}/ln"
+printf '%s\n' '#!/bin/bash' "${build_directory}/bin/ln --symbolic --relative \"\${@}\"" > "${build_directory}/ln"
+
+chmod +x "${build_directory}/ln"
 
 if [[ "${host}" = 'arm'*'-android'* ]] || [[ "${host}" = 'i686-'*'-android'* ]] || [[ "${host}" = 'mipsel-'*'-android'* ]]; then
 	export \
