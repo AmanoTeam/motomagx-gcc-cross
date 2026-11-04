@@ -14,7 +14,7 @@ permissions: write-all
 
 env: 
     OBGGCC_BUILD_PARALLEL_LEVEL: 40
-    OBGGCC_BUILD_DIRECTORY: /tmp
+    OBGGCC_BUILD_DIRECTORY: /var/tmp
     OBGGCC_RELEASE: 15
     OBGGCC_TARGETS: '*'
 
