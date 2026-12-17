@@ -415,7 +415,6 @@ if ! [ -f "${binutils_tarball}" ]; then
 	fi
 	
 	patch --directory="${binutils_directory}" --strip='1' --input="${workdir}/patches/0001-Add-relative-RPATHs-to-binutils-host-tools.patch"
-	patch --directory="${binutils_directory}" --strip='1' --input="${workdir}/patches/0001-Don-t-warn-about-local-symbols-within-the-globals.patch"
 fi
 
 if ! [ -f "${gold_tarball}" ]; then
