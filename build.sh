@@ -83,8 +83,8 @@ declare -r gdb_directory="${build_directory}/gdb"
 declare -r zstd_tarball="${build_directory}/zstd.tar.gz"
 declare -r zstd_directory="${build_directory}/zstd-dev"
 
-declare -r zlib_tarball="${build_directory}/zlib.tar.gz"
-declare -r zlib_directory="${build_directory}/zlib-develop"
+declare -r zlib_tarball="${build_directory}/zlib-ng.tar.gz"
+declare -r zlib_directory="${build_directory}/zlib-ng-develop"
 
 declare -r yasm_tarball='/tmp/yasm.tar.gz'
 declare -r yasm_directory='/tmp/yasm-1.3.0'
@@ -455,7 +455,7 @@ fi
 
 if ! [ -f "${zlib_tarball}" ]; then
 	curl \
-		--url 'https://github.com/madler/zlib/archive/refs/heads/develop.tar.gz' \
+		--url 'https://github.com/zlib-ng/zlib-ng/archive/develop.tar.gz' \
 		--retry '30' \
 		--retry-all-errors \
 		--retry-delay '0' \
@@ -469,11 +469,6 @@ if ! [ -f "${zlib_tarball}" ]; then
 		--directory="$(dirname "${zlib_directory}")" \
 		--extract \
 		--file="${zlib_tarball}"
-	
-	sed \
-		--in-place \
-		's/(UNIX)/(1)/g; s/(NOT APPLE)/(0)/g' \
-		"${zlib_directory}/CMakeLists.txt"
 fi
 
 if ! [ -f "${zstd_tarball}" ]; then
@@ -751,13 +746,12 @@ cmake \
 	-B "${PWD}" \
 	-DCMAKE_INSTALL_PREFIX="${toolchain_directory}" \
 	-DCMAKE_PLATFORM_NO_VERSIONED_SONAME='ON' \
-	-DZLIB_BUILD_TESTING='OFF'
+	-DZLIB_COMPAT='ON' \
+	-DBUILD_SHARED_LIBS='ON' \
+	-DBUILD_TESTING='OFF'
 
 cmake --build "${PWD}" -- --jobs
 cmake --install "${PWD}" --strip
-
-make all --jobs
-make install
 
 [ -d "${yasm_directory}/build" ] || mkdir "${yasm_directory}/build"
 
