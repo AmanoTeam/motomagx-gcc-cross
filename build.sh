@@ -105,6 +105,10 @@ declare -r nz_prefix="${build_directory}/nz"
 declare ccflags='-w -O2 -ffunction-sections -fdata-sections'
 declare linkflags='-Xlinker -s'
 
+declare -r target_ccflags="${ccflags} ${linkflags}"
+declare -r target_linkflags="${linkflags}"
+
+
 declare -r sysroot_tarball="${build_directory}/sysroot.tar.xz"
 
 declare gdb='1'
@@ -794,7 +798,7 @@ cd "${yasm_directory}/build"
 	--prefix="${toolchain_directory}" \
 	--enable-shared \
 	--disable-static \
-	CFLAGS="${ccflags}" \
+	CFLAGS="-std=gnu17 ${ccflags}" \
 	CXXFLAGS="${ccflags}" \
 	LDFLAGS="${linkflags}"
 
@@ -867,6 +871,92 @@ if [[ "${host}" != *'-android'* ]]; then
 	cmake --build "${PWD}"
 	cmake --install "${PWD}" --strip
 fi
+
+[ -d "${binutils_directory}/build" ] || mkdir "${binutils_directory}/build"
+
+cd "${binutils_directory}/build"
+rm --force --recursive ./*
+
+../configure \
+	--build="${build}" \
+	--host="${host}" \
+	--target="${targets[0]}" \
+	--enable-targets="$(IFS=,; echo "${targets[*]}")" \
+	--program-prefix= \
+	--prefix="${toolchain_directory}" \
+	--enable-gold \
+	--enable-ld \
+	--enable-lto \
+	--enable-separate-code \
+	--enable-rosegment \
+	--enable-relro \
+	--enable-leak-check \
+	--disable-default-execstack \
+	--enable-compressed-debug-sections='all' \
+	--enable-default-compressed-debug-sections-algorithm='zstd' \
+	--enable-64-bit-bfd \
+	--without-static-standard-libraries \
+	--with-sysroot="${toolchain_directory}/${targets[0]}" \
+	--with-zstd="${toolchain_directory}" \
+	--with-system-zlib \
+	--disable-werror \
+	CFLAGS="-I${toolchain_directory}/include ${ccflags}" \
+	CXXFLAGS="-I${toolchain_directory}/include ${ccflags}" \
+	LDFLAGS="-L${toolchain_directory}/lib ${linkflags}"
+
+make all --jobs
+make install
+
+for triplet in "${targets[@]}"; do
+	for bin in "${symlink_tools[@]}"; do
+		if [[ "${host}" = *'-mingw32' ]] && [[ "${bin}" != 'as' ]]; then
+			cp "${binutils_gnu_wrapper}" "${toolchain_directory}/bin/${triplet}-${bin}${exe}"
+		else
+			ln \
+				--symbolic \
+				--relative \
+				--force \
+				"${toolchain_directory}/bin/${bin}${exe}" \
+				"${toolchain_directory}/bin/${triplet}-${bin}${exe}"
+		fi
+	done
+
+	[ -d "${binutils_directory}/build" ] || mkdir "${binutils_directory}/build"
+
+	cd "${binutils_directory}/build"
+	rm --force --recursive ./*
+
+	../configure \
+		--build="${build}" \
+		--host="${host}" \
+		--target="${triplet}" \
+		--prefix="${toolchain_directory}" \
+		--disable-binutils \
+		--disable-gold \
+		--disable-ld \
+		--disable-gprof \
+		--disable-gprofng \
+		--enable-separate-code \
+		--enable-rosegment \
+		--enable-relro \
+		--enable-leak-check \
+		--disable-default-execstack \
+		--enable-compressed-debug-sections='all' \
+		--enable-default-compressed-debug-sections-algorithm='zstd' \
+		--without-static-standard-libraries \
+		--with-sysroot="${toolchain_directory}/${triplet}" \
+		--with-zstd="${toolchain_directory}" \
+		--with-system-zlib \
+		CFLAGS="-I${toolchain_directory}/include ${ccflags}" \
+		CXXFLAGS="-I${toolchain_directory}/include ${ccflags}" \
+		LDFLAGS="-L${toolchain_directory}/lib ${linkflags}"
+
+	make all-gas --jobs
+	make install-gas
+done
+
+unset OBGGCC_LTO
+unset RAIDEN_LTO
 
 [ -d "${gold_directory}/build" ] || mkdir "${gold_directory}/build"
 
@@ -986,54 +1076,6 @@ for target in "${targets[@]}"; do
 	
 	rm --force --recursive "${PWD}"
 	
-	[ -d "${binutils_directory}/build" ] || mkdir "${binutils_directory}/build"
-	
-	cd "${binutils_directory}/build"
-	
-	../configure \
-		--build="${build}" \
-		--host="${host}" \
-		--target="${triplet}" \
-		--prefix="${toolchain_directory}" \
-		--enable-ld \
-		--enable-lto \
-		--enable-separate-code \
-		--enable-rosegment \
-		--enable-relro \
-		--enable-compressed-debug-sections='all' \
-		--enable-default-compressed-debug-sections-algorithm='zstd' \
-		--enable-leak-check \
-		--enable-64-bit-bfd \
-		--disable-gold \
-		--disable-default-execstack \
-		--with-sysroot="${toolchain_directory}/${triplet}" \
-		--without-static-standard-libraries \
-		--with-zstd="${toolchain_directory}" \
-		--with-system-zlib \
-		--disable-werror \
-		CFLAGS="-I${toolchain_directory}/include ${ccflags}" \
-		CXXFLAGS="-I${toolchain_directory}/include ${ccflags}" \
-		LDFLAGS="-L${toolchain_directory}/lib ${linkflags}"
-	
-	make all --jobs
-	make install
-	unset OBGGCC_LTO
-	unset RAIDEN_LTO
-	
-	ln \
-		--symbolic \
-		--relative \
-		--force \
-		"${toolchain_directory}/bin/ld.gold${exe}" \
-		"${toolchain_directory}/bin/${triplet}-ld.gold${exe}"
-	
-	ln \
-		--symbolic \
-		--relative \
-		--force \
-		"${toolchain_directory}/bin/dwp${exe}" \
-		"${toolchain_directory}/bin/${triplet}-dwp${exe}"
-	
 	touch \
 		"${toolchain_directory}/${triplet}/bin/ld.gold${exe}" \
 		"${toolchain_directory}/${triplet}/bin/dwp${exe}"
@@ -1133,7 +1175,7 @@ for target in "${targets[@]}"; do
 		CXXFLAGS="${ccflags}" \
 		LDFLAGS="-L${toolchain_directory}/lib ${linkflags}"
 	
-	ldflags_for_target="${linkflags}"
+	ldflags_for_target="${target_linkflags}"
 	
 	declare args=''
 	
@@ -1165,9 +1207,9 @@ for target in "${targets[@]}"; do
 		-C "${workdir}/tools/libblocksruntime" \
 		PREFIX="${toolchain_directory}/${triplet}" \
 		CC="${triplet}-gcc" \
-		CFLAGS="${ccflags}" \
-		CXXFLAGS="${ccflags}" \
-		LDFLAGS="${linkflags}"
+		CFLAGS="${target_ccflags}" \
+		CXXFLAGS="${target_ccflags}" \
+		LDFLAGS="${target_linkflags}"
 	
 	ln \
 		--symbolic \
