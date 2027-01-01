@@ -102,8 +102,8 @@ declare -r coreutils_directory="${build_directory}/coreutils-9.12"
 declare -r nz_directory="${workdir}/submodules/nz"
 declare -r nz_prefix="${build_directory}/nz"
 
-declare -r ccflags='-w -O2'
-declare -r linkflags='-Xlinker -s'
+declare ccflags='-w -O2 -ffunction-sections -fdata-sections'
+declare linkflags='-Xlinker -s'
 
 declare -r sysroot_tarball="${build_directory}/sysroot.tar.xz"
 
@@ -225,6 +225,25 @@ if [[ "${host}" = *'-mingw32' ]]; then
 	build_nz='0'
 	exe='.exe'
 	dll='.dll'
+fi
+
+if [[ "${host}" = *'-linux-gnu' || "${host}" = *'-linux-musl' || "${host}" = *'-freebsd' ]]; then
+	linkflags+=' -Xlinker -z -Xlinker separate-code -Xlinker --rosegment -Xlinker -z -Xlinker pack-relative-relocs'
+fi
+
+if [[ "${host}" = *'-darwin'* ]]; then
+	linkflags+=' -Xlinker -dead_strip'
+else
+	linkflags+=' -Xlinker --gc-sections'
+fi
+
+if [[ "${host}" = 'x86_64-'* ]]; then
+	ccflags+=' -march=x86-64-v3'
+elif [[ "${host}" = 'i'*'86-'* ]]; then
+	ccflags+=' -march=i686'
+elif [[ "${host}" = 'aarch64-'* && "${host}" != *'-darwin'* ]]; then
+	ccflags+=' -march=armv8.2-a'
+	linkflags+=' -Xlinker -z -Xlinker max-page-size=0x4000'
 fi
 
 declare -r gcc_wrapper="${build_directory}/gcc-wrapper${exe}"
@@ -640,6 +659,15 @@ sed \
 	"${mpfr_directory}/configure" \
 	"${gmp_directory}/configure"
 
+# Make GCC build-side modules use CXXFLAGS_FOR_BUILD instead of the host
+# CXXFLAGS, which may contain host-specific -march flags.
+if ! grep -q '^[[:space:]]*CXXFLAGS="\$(CXXFLAGS_FOR_BUILD)" \\$' "${gcc_directory}/Makefile.in"; then
+	sed -i \
+		's|^\([[:space:]]*CFLAGS="\$(CFLAGS_FOR_BUILD)" \\\)$|\1\n\tCXXFLAGS="$(CXXFLAGS_FOR_BUILD)" \\|' \
+		"${gcc_directory}/Makefile.in" \
+		"${gcc_directory}/Makefile.tpl"
+fi
+
 # Force GCC and binutils to prefix host tools with the target triplet even in native builds
 sed \
 	--in-place \
@@ -774,13 +802,9 @@ make install
 
 cd "${coreutils_directory}/build"
 
-CC= CXX= AR= RANLIB= ../configure \
-	--prefix="${build_directory}" \
-	CFLAGS="${ccflags}" \
-	CXXFLAGS="${ccflags}" \
-	LDFLAGS="${linkflags}"
+CC= CXX= AR= RANLIB= ../configure --prefix="${build_directory}"
 
-make all --jobs='1'
+make all --jobs
 make install
 
 [ -d "${zstd_directory}/.build" ] || mkdir "${zstd_directory}/.build"
@@ -976,13 +1000,14 @@ for target in "${targets[@]}"; do
 		--enable-compressed-debug-sections='all' \
 		--enable-default-compressed-debug-sections-algorithm='zstd' \
 		--enable-leak-check \
-		--disable-gprofng \
+		--enable-64-bit-bfd \
 		--disable-gold \
 		--disable-default-execstack \
 		--with-sysroot="${toolchain_directory}/${triplet}" \
 		--without-static-standard-libraries \
 		--with-zstd="${toolchain_directory}" \
 		--with-system-zlib \
+		--disable-werror \
 		CFLAGS="-I${toolchain_directory}/include ${ccflags}" \
 		CXXFLAGS="-I${toolchain_directory}/include ${ccflags}" \
 		LDFLAGS="-L${toolchain_directory}/lib ${linkflags}"
