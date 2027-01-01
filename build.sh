@@ -136,6 +136,9 @@ declare -ra symlink_tools=(
 	'gcov-dump'
 	'gcov-tool'
 	'gprof'
+	'gdb'
+	'gdb-add-index'
+	'gstack'
 	'ld'
 	'ld.bfd'
 	'ld.gold'
@@ -1014,6 +1017,8 @@ for target in "${targets[@]}"; do
 	
 	make all --jobs
 	make install
+	unset OBGGCC_LTO
+	unset RAIDEN_LTO
 	
 	ln \
 		--symbolic \
